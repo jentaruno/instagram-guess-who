@@ -37,15 +37,8 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
     },
     ref
   ) {
-    const [profiles, setProfiles] = useState(() =>
-      initialProfiles.length > 0
-        ? initialProfiles
-        : celebs.profiles.map((profile) => ({
-            ...profile,
-            isCeleb: true,
-            enabled: true,
-          }))
-    );
+    const [profiles, setProfiles] = useState(initialProfiles);
+    const [isLoading, setIsLoading] = useState(initialProfiles.length === 0);
     const [followersError, setFollowersError] = useState("");
     const profilesRef = useRef(profiles);
     const roleRef = useRef<"host" | "client" | null>(null);
@@ -86,6 +79,7 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
     function resetFollowerState(role: "host" | "client" | null) {
       roleRef.current = role;
       setFollowersError("");
+      setIsLoading(role !== null);
       followerListsRef.current = {
         own: new Map(),
         peer: new Map(),
@@ -151,11 +145,24 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
           enabled: previous?.enabled ?? true,
         };
       });
-      const celebrities = profilesRef.current.filter(
-        (profile) => profile.isCeleb
-      );
+      const celebrities = celebs.profiles.map((profile) => {
+        const celebrity = { ...profile, isCeleb: true };
+        const previous = previousById.get(getProfileKey(celebrity));
+        return {
+          ...celebrity,
+          ...(previous ?? {}),
+          isCeleb: true,
+          enabled: previous?.enabled ?? true,
+        };
+      });
       const board = [...mutuals, ...celebrities];
       commitBoard(board);
+      setIsLoading(
+        !(
+          followerLists.ownComplete &&
+          followerLists.peerComplete
+        )
+      );
       publishBoardSnapshot(board, connection);
     }
 
@@ -183,14 +190,19 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
           enabled: selectionChanged ? true : (previous?.enabled ?? true),
         };
       });
-      const celebrities = profilesRef.current
-        .filter((profile) => profile.isCeleb)
-        .map((profile) => ({
-          ...profile,
-          selected: selectedIds.has(getProfileKey(profile)),
-          enabled: profile.enabled,
-        }));
+      const celebrities = celebs.profiles.map((profile) => {
+        const celebrity = { ...profile, isCeleb: true };
+        const previous = previousById.get(getProfileKey(celebrity));
+        return {
+          ...celebrity,
+          ...(previous ?? {}),
+          isCeleb: true,
+          selected: selectedIds.has(getProfileKey(celebrity)),
+          enabled: previous?.enabled ?? true,
+        };
+      });
       commitBoard([...mutuals, ...celebrities]);
+      setIsLoading(data.complete !== true);
     }
 
     function handleOwnFollowersPage(followers: any[], connection: any) {
@@ -251,7 +263,10 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
           conn.send({ type: "followers-complete" });
         },
         (error: string) => {
-          if (active) setFollowersError(error);
+          if (active) {
+            setFollowersError(error);
+            setIsLoading(false);
+          }
         }
       );
       return () => {
@@ -312,6 +327,7 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
         toggleCard={handleToggleCard}
         onSelectionChange={handleSelectionChange}
         followersError={followersError}
+        isLoading={isLoading}
       />
     );
   }

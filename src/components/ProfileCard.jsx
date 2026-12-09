@@ -37,7 +37,7 @@ export function ProfileCard(props) {
       <img
         alt={props.profile.username}
         src={props.profile.profile_pic}
-        className={"rounded-full mb-1"}
+        className={"w-full aspect-square rounded-full mb-1"}
       />
       <p
         className={`text-center line-clamp-1 ${
@@ -53,6 +53,19 @@ export function ProfileCard(props) {
       >
         {props.profile.full_name}
       </p>
+    </div>
+  );
+}
+
+export function ProfileCardSkeleton() {
+  return (
+    <div className="bg-blue-400 dark:bg-blue-600 p-4 rounded-md flex flex-col items-center">
+      <div
+        aria-hidden="true"
+        className="w-full aspect-square rounded-full mb-1 bg-blue-300 dark:bg-blue-500 animate-pulse"
+      />
+      <p className="text-center line-clamp-1 text-white">Loading...</p>
+      <p className="text-center line-clamp-1 text-white">Please wait</p>
     </div>
   );
 }
