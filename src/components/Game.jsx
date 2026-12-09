@@ -1,15 +1,16 @@
 import { ProfileCard } from "./ProfileCard.jsx";
 import { BackButton } from "./BackButton.jsx";
 import GameMenuBar from "./GameMenuBar.jsx";
+import { getProfileKey } from "./selectionUtils.js";
 
 export default function Game({
   friend,
   returnToMain,
   resetAll,
   profiles,
-  updateProfiles,
-  conn,
   toggleCard,
+  onSelectionChange,
+  followersError,
 }) {
   const toggleFullscreen = () => {
     const video = document.documentElement;
@@ -47,12 +48,16 @@ export default function Game({
         </div>
         <GameMenuBar
           profiles={profiles}
-          updateProfiles={updateProfiles}
-          conn={conn}
+          onSelectionChange={onSelectionChange}
           resetAll={resetAll}
           toggleFullscreen={toggleFullscreen}
         />
       </div>
+      {followersError && (
+        <p className="mb-4 text-red-500" role="alert">
+          {followersError}
+        </p>
+      )}
       <div
         className={
           "grid grid-cols-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-8 gap-4"
@@ -62,7 +67,7 @@ export default function Game({
           .filter((profile) => profile.selected)
           .map((profile, i) => (
             <ProfileCard
-              key={i}
+              key={getProfileKey(profile)}
               profile={profile}
               onClick={() => toggleCard(i)}
             />

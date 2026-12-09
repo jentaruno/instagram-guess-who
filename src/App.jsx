@@ -1,19 +1,19 @@
-import { useState } from "react";
-import findMutualFollowers from "./components/findMutualFollowers.js";
+import { useRef, useState } from "react";
+import { checkApprovedFollowers } from "./components/findMutualFollowers.js";
 import { createRoom, joinRoom, validateRoomCode } from "./components/p2p.js";
-import Game from "./components/Game.jsx";
+import GameController from "./components/GameController.tsx";
 import { FriendUsernameInputSection } from "./FriendUsernameInputSection.jsx";
 import { CreateJoinRoomSection } from "./CreateJoinRoomSection.jsx";
 
 export default function App() {
   const [friend, setFriend] = useState("");
   const [username, setUsername] = useState("");
-  const [profiles, setProfiles] = useState([]);
+  const gameControllerRef = useRef();
   const [roomCode, setRoomCode] = useState("");
   const [friendRoomCode, setFriendRoomCode] = useState("");
   // status
   // 0 = new page
-  // 1 = loaded mutuals
+  // 1 = room created or ready to join
   // 4 = game start
   const [status, setStatus] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
@@ -21,19 +21,24 @@ export default function App() {
   const [error, setError] = useState("");
   const [peer, setPeer] = useState();
   const [conn, setConn] = useState();
-
+  const [gameRole, setGameRole] = useState(null);
   function handleClick() {
     setError("");
     setIsLoading(true);
-    findMutualFollowers(friend, handleResponse, handleError);
+    checkApprovedFollowers(friend.trim(), handleResponse, handleError);
   }
 
-  function handleCreateRoom(mutuals, username) {
+  function setBoardFromUpdater(updater) {
+    gameControllerRef.current?.setBoardFromUpdater(updater);
+  }
+
+  function handleCreateRoom(username) {
     setError("");
     setRoomCode("");
+    setGameRole("host");
+    gameControllerRef.current?.resetFollowerState("host");
     createRoom(
-      mutuals,
-      setProfiles,
+      setBoardFromUpdater,
       setButtonText,
       username,
       friend,
@@ -41,7 +46,7 @@ export default function App() {
       setRoomCode,
       setPeer,
       setConn,
-      updateProfiles,
+      handlePeerData,
       returnToMain,
       handleP2PError
     );
@@ -53,17 +58,18 @@ export default function App() {
       return;
     }
     disconnectPeer();
+    setGameRole("client");
+    gameControllerRef.current?.resetFollowerState("client");
     setButtonText("Joining...");
     joinRoom(
-      profiles,
-      setProfiles,
       friendRoomCode.toUpperCase(),
       username,
       friend,
       setStatus,
       setPeer,
       setConn,
-      updateProfiles,
+      setBoardFromUpdater,
+      handlePeerData,
       returnToMain,
       handleP2PError
     );
@@ -84,55 +90,21 @@ export default function App() {
 
   function handleP2PError(data) {
     disconnectPeer();
-    handleCreateRoom(profiles, username);
+    handleCreateRoom(username);
     handleError(data);
   }
 
-  function updateProfiles(selections) {
-    setProfiles((prevProfiles) =>
-      prevProfiles.map((profile, i) => {
-        return {
-          ...profile,
-          enabled: true,
-          selected: selections[i],
-        };
-      })
-    );
+  function handlePeerData(data, connection) {
+    gameControllerRef.current?.handlePeerData(data, connection);
   }
 
-  function handleResponse(mutuals, username) {
-    // received mutuals data from instagram
+  function handleResponse(username) {
     setUsername(username);
-    setProfiles(mutuals);
     setError("");
     setIsLoading(false);
     setButtonText("Join");
-    handleCreateRoom(mutuals, username);
+    handleCreateRoom(username);
     setStatus(1);
-  }
-
-  function toggleCard(index) {
-    setProfiles((prevProfiles) => {
-      let numSelected = 0;
-      return prevProfiles.map((profile) => {
-        const newProfile =
-          profile.selected && numSelected === index
-            ? { ...profile, enabled: !profile.enabled }
-            : profile;
-        if (profile.selected) {
-          numSelected += 1;
-        }
-        return newProfile;
-      });
-    });
-  }
-
-  function resetAll() {
-    setProfiles((prevProfiles) =>
-      prevProfiles.map((profile) => {
-        return { ...profile, enabled: true };
-      })
-    );
   }
 
   function returnToMain(errorMsg) {
@@ -143,7 +115,8 @@ export default function App() {
     setStatus(0);
     setUsername("");
     setFriend("");
-    setProfiles([]);
+    setGameRole(null);
+    gameControllerRef.current?.resetFollowerState(null);
     setIsLoading(false);
     setButtonText("Join");
   }
@@ -181,14 +154,12 @@ export default function App() {
           </div>
         </div>
       ) : (
-        <Game
+        <GameController
+          ref={gameControllerRef}
           friend={friend}
-          returnToMain={returnToMain}
-          resetAll={resetAll}
-          profiles={profiles}
-          toggleCard={toggleCard}
-          updateProfiles={updateProfiles}
           conn={conn}
+          initialRole={gameRole}
+          returnToMain={returnToMain}
         />
       )}
     </>

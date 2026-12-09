@@ -7,11 +7,11 @@ import { TbMessageQuestion, TbReload, TbUserQuestion } from "react-icons/tb";
 import { BsQuestionCircle, BsThreeDots } from "react-icons/bs";
 import { RandomFollowerModal } from "./modals/RandomFollowerModal.jsx";
 import { AiOutlineFullscreen } from "react-icons/ai";
+import { getProfileKey } from "./selectionUtils.js";
 
 export default function GameMenuBar({
   profiles,
-  updateProfiles,
-  conn,
+  onSelectionChange,
   resetAll,
   toggleFullscreen,
 }) {
@@ -21,6 +21,7 @@ export default function GameMenuBar({
   const [showSelectionModal, setShowSelectionModal] = useState(false);
   const [showRandomFollowerModal, setShowRandomFollowerModal] = useState(false);
   const menuRef = useRef(null);
+  const selectedProfiles = profiles.filter((profile) => profile.selected);
 
   useEffect(() => {
     const handleClickAway = (event) => {
@@ -104,9 +105,15 @@ export default function GameMenuBar({
               Select Users
             </a>
             <a
-              className="flex flex-row gap-2 block p-2 cursor-pointer text-black dark:text-white hover:text-black dark:hover:text-white hover:bg-neutral-600 rounded-md"
+              className={`flex flex-row gap-2 block p-2 text-black dark:text-white rounded-md ${
+                selectedProfiles.length
+                  ? "cursor-pointer hover:text-black dark:hover:text-white hover:bg-neutral-600"
+                  : "cursor-not-allowed opacity-50"
+              }`}
               role="menuitem"
+              aria-disabled={!selectedProfiles.length}
               onClick={() => {
+                if (!selectedProfiles.length) return;
                 setShowRandomFollowerModal(true);
                 setShowMoreMenu(false);
               }}
@@ -147,16 +154,19 @@ export default function GameMenuBar({
         <SelectionModal
           profiles={profiles}
           updateProfiles={(selections) => {
-            updateProfiles(selections);
+            onSelectionChange(
+              profiles
+                .filter((_, index) => selections[index])
+                .map(getProfileKey)
+            );
             setShowSelectionModal(false);
-            conn.send(selections);
           }}
           hideModal={() => setShowSelectionModal(false)}
         />
       )}
       {showRandomFollowerModal && (
         <RandomFollowerModal
-          profiles={profiles.filter((profile) => profile.selected)}
+          profiles={selectedProfiles}
           hideModal={() => setShowRandomFollowerModal(false)}
         />
       )}

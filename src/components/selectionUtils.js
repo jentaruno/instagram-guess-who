@@ -3,6 +3,10 @@ export const DEFAULT_NUM_SELECTIONS = 24;
 
 const numCelebs = celebs.profiles.length;
 
+export function getProfileKey(profile) {
+  return `${profile.isCeleb ? "celeb" : "follower"}:${profile.id}`;
+}
+
 export function validate(selectionList) {
   const minSelections = Math.min(DEFAULT_NUM_SELECTIONS, selectionList.length);
   const numSelections = selectionList.filter(Boolean).length;

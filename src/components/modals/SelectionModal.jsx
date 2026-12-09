@@ -1,18 +1,46 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BaseModal } from "./BaseModal.jsx";
 import { SelectionProfileCard } from "../SelectionProfileCard.jsx";
 import {
   validate,
   randomize,
   DEFAULT_NUM_SELECTIONS,
+  getProfileKey,
 } from "../selectionUtils.js";
 
 export function SelectionModal(props) {
   const [celebTab, setCelebTab] = useState(false);
-  const [selections, setSelections] = useState(
-    props.profiles.map((profile) => profile.selected)
+  const [selectionByKey, setSelectionByKey] = useState(
+    () =>
+      new Map(
+        props.profiles.map((profile) => [
+          getProfileKey(profile),
+          profile.selected,
+        ])
+      )
   );
   const [valid, setValid] = useState(true);
+  const selections = props.profiles.map(
+    (profile) => selectionByKey.get(getProfileKey(profile)) ?? false
+  );
+
+  useEffect(() => {
+    setSelectionByKey((previous) => {
+      const next = new Map();
+      props.profiles.forEach((profile) => {
+        const key = getProfileKey(profile);
+        next.set(
+          key,
+          previous.has(key) ? previous.get(key) : profile.selected
+        );
+      });
+      return next;
+    });
+  }, [props.profiles]);
+
+  useEffect(() => {
+    setValid(validate(selections));
+  }, [props.profiles, selectionByKey]);
 
   const numSelectedFollowers = selections.filter(
     (_, index) => selections[index] && !props.profiles[index].isCeleb
@@ -32,8 +60,7 @@ export function SelectionModal(props) {
 
   function randomizeSelections() {
     const newSelections = randomize(selections, numToRandomize, celebTab);
-    setSelections(newSelections);
-    validateSelections(newSelections);
+    commitSelections(newSelections);
   }
 
   function clearSelections() {
@@ -42,15 +69,25 @@ export function SelectionModal(props) {
         ? false
         : selections[index];
     });
-    setSelections(newSelections);
-    validateSelections(newSelections);
+    commitSelections(newSelections);
   }
 
   function toggleSelection(index) {
     const newSelections = selections.map((selected, i) =>
       i === index ? !selected : selected
     );
-    setSelections(newSelections);
+    commitSelections(newSelections);
+  }
+
+  function commitSelections(newSelections) {
+    setSelectionByKey(
+      new Map(
+        props.profiles.map((profile, index) => [
+          getProfileKey(profile),
+          newSelections[index],
+        ])
+      )
+    );
     validateSelections(newSelections);
   }
 
@@ -98,7 +135,7 @@ export function SelectionModal(props) {
             {selections
               .map((isSelected, index) => (
                 <SelectionProfileCard
-                  key={index}
+                  key={getProfileKey(props.profiles[index])}
                   index={index}
                   profile={props.profiles[index]}
                   isSelected={isSelected}
