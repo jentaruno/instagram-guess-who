@@ -22,14 +22,19 @@ browser.runtime.onMessage.addListener((data) => {
 
 // #region Check that user and peer are mutual followers
 
+function normalizeUsername(username) {
+  return String(username ?? "").trim().toLowerCase();
+}
+
 async function isInRelationshipList(userId, username, list, headers) {
+  const normalizedUsername = normalizeUsername(username);
   const url = new URL(
     `https://www.instagram.com/api/v1/friendships/${encodeURIComponent(
       userId
     )}/${list}/`
   );
   url.searchParams.set("count", "50");
-  url.searchParams.set("query", username);
+  url.searchParams.set("query", normalizedUsername);
   if (list === "followers") {
     url.searchParams.set("search_surface", "follow_list_page");
   }
@@ -39,17 +44,20 @@ async function isInRelationshipList(userId, username, list, headers) {
   if (!Array.isArray(data.users)) {
     throw new Error(`Instagram returned an invalid ${list} response.`);
   }
-  const normalizedUsername = username.toLowerCase();
   return data.users.some(
-    (user) => user.username?.toLowerCase() === normalizedUsername
+    (user) => normalizeUsername(user.username) === normalizedUsername
   );
 }
 
 async function checkRelationship(username) {
   try {
     browser.runtime.sendMessage({ type: "progress" });
-    const ownUsername = await getOwnUsername();
-    if (username.toLowerCase() === ownUsername.toLowerCase()) {
+    const normalizedUsername = normalizeUsername(username);
+    const ownUsername = normalizeUsername(await getOwnUsername());
+    if (!normalizedUsername) {
+      throw new Error("Enter a valid Instagram username.");
+    }
+    if (normalizedUsername === ownUsername) {
       const error = new Error("Enter a friend's Instagram username, not your own.");
       error.name = errorName;
       throw error;
@@ -58,8 +66,8 @@ async function checkRelationship(username) {
     const userId = getCookie("ds_user_id");
     const headers = getHeaders();
     const [youFollowThem, theyFollowYou] = await Promise.all([
-      isInRelationshipList(userId, username, "following", headers),
-      isInRelationshipList(userId, username, "followers", headers),
+      isInRelationshipList(userId, normalizedUsername, "following", headers),
+      isInRelationshipList(userId, normalizedUsername, "followers", headers),
     ]);
     browser.runtime.sendMessage({
       type: "relationship",

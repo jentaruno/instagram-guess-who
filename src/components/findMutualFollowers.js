@@ -96,8 +96,9 @@ export function checkApprovedFollowers(username, handleResponse, handleError) {
     return true;
   };
 
+  const normalizedUsername = String(username ?? "").trim().toLowerCase();
   return openInstagramTab(
-    { msg: "check-relationship", username },
+    { msg: "check-relationship", username: normalizedUsername },
     onReceiveRelationship,
     handleError,
     "Instagram tab timed out. Please wait a few seconds and try again.",

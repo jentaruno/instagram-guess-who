@@ -21,15 +21,23 @@ function generateRoomCode() {
 }
 
 export function validateRoomCode(roomCode) {
+  roomCode = roomCode.trim().toUpperCase();
   return (
     roomCode.length === LENGTH &&
     ![...roomCode].some((character) => !VALIDCHARS.includes(character))
   );
 }
 
+function normalizeIdentity(value) {
+  return String(value ?? "").trim().toLowerCase();
+}
+
 async function roomInfo(roomCode, username, friend) {
-  const userId = await sha256(`${username}${roomCode}`);
-  const friendId = await sha256(`${friend}${roomCode}`);
+  const normalizedRoomCode = roomCode.trim().toUpperCase();
+  const normalizedUsername = normalizeIdentity(username);
+  const normalizedFriend = normalizeIdentity(friend);
+  const userId = await sha256(`${normalizedUsername}${normalizedRoomCode}`);
+  const friendId = await sha256(`${normalizedFriend}${normalizedRoomCode}`);
   return { userId, friendId };
 }
 
@@ -37,8 +45,9 @@ function validate(data, friend, roomCode) {
   return (
     data.username &&
     data.roomCode &&
-    data.username === friend &&
-    data.roomCode === roomCode
+    normalizeIdentity(data.username) === normalizeIdentity(friend) &&
+    String(data.roomCode).trim().toUpperCase() ===
+      String(roomCode).trim().toUpperCase()
   );
 }
 
@@ -99,17 +108,17 @@ export async function createRoom(
 
   peer.on("open", () => setRoomCode(roomCode));
   peer.on("connection", (conn) => {
+    if (conn.peer !== friendId) {
+      conn.close();
+      return;
+    }
+    
     setButtonText("Friend connecting...");
     setConn(conn);
     let stage = "validate";
     const connectionTimeout = setTimeout(() => {
       handleErrorForPeer(peer, handleError, { type: "timeout" });
     }, 10000);
-
-    if (conn.peer !== friendId) {
-      conn.close();
-      return;
-    }
 
     conn.on("error", (err) =>
       handleErrorForPeer(peer, handleError, err)
