@@ -7,7 +7,10 @@ import {
 } from "react";
 import Game from "./Game.jsx";
 import { loadFollowers } from "./findMutualFollowers.js";
-import { getProfileKey } from "./selectionUtils.js";
+import {
+  DEFAULT_NUM_SELECTIONS,
+  getProfileKey,
+} from "./selectionUtils.js";
 import celebs from "../data/celebs.json";
 
 export interface GameControllerHandle {
@@ -53,7 +56,7 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
     const lastBoardRevisionRef = useRef(-1);
     const selectionRevisionRef = useRef(0);
     const lastSelectionRevisionRef = useRef(-1);
-    const hasCustomSelectionsRef = useRef(false);
+    const preserveFollowerSelectionsRef = useRef(false);
 
     useEffect(() => {
       connRef.current = conn;
@@ -90,7 +93,7 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
       lastBoardRevisionRef.current = -1;
       selectionRevisionRef.current = 0;
       lastSelectionRevisionRef.current = -1;
-      hasCustomSelectionsRef.current = false;
+      preserveFollowerSelectionsRef.current = false;
       commitBoard([]);
     }
 
@@ -136,15 +139,22 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
 
       const mutuals = mutualEntries.map(([id, profile]: [string, any], index) => {
         const previous = previousById.get(getProfileKey(profile));
-        const selected = hasCustomSelectionsRef.current
+        const selected = preserveFollowerSelectionsRef.current
           ? (previous?.selected ?? false)
-          : index < 24;
+          : index < DEFAULT_NUM_SELECTIONS;
         return {
           ...profile,
           selected,
           enabled: previous?.enabled ?? true,
         };
       });
+      if (
+        !preserveFollowerSelectionsRef.current &&
+        mutuals.filter((profile) => profile.selected).length >=
+          DEFAULT_NUM_SELECTIONS
+      ) {
+        preserveFollowerSelectionsRef.current = true;
+      }
       const celebrities = celebs.profiles.map((profile) => {
         const celebrity = { ...profile, isCeleb: true };
         const previous = previousById.get(getProfileKey(celebrity));
@@ -226,7 +236,7 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
         if (roleRef.current !== "host" || !Array.isArray(data.selectedIds)) {
           return;
         }
-        hasCustomSelectionsRef.current = true;
+        preserveFollowerSelectionsRef.current = true;
         selectionRevisionRef.current += 1;
         const selected = new Set(data.selectedIds);
         const board = profilesRef.current.map((profile) => ({
@@ -306,7 +316,7 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
         return;
       }
 
-      hasCustomSelectionsRef.current = true;
+      preserveFollowerSelectionsRef.current = true;
       selectionRevisionRef.current += 1;
       const selected = new Set(selectedIds);
       const board = profilesRef.current.map((profile) => ({
