@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import Game from "./components/Game.jsx";
@@ -279,17 +279,54 @@ profiles.push(
     isCeleb: true,
   }))
 );
-console.log(profiles);
+function TestingGame() {
+  const [presetProfiles, setPresetProfiles] = useState(profiles);
+
+  function toggleCard(index) {
+    let selectedIndex = 0;
+    setPresetProfiles((currentProfiles) =>
+      currentProfiles.map((profile) => {
+        if (!profile.selected) return profile;
+        const shouldToggle = selectedIndex === index;
+        selectedIndex += 1;
+        return shouldToggle
+          ? { ...profile, enabled: !profile.enabled }
+          : profile;
+      })
+    );
+  }
+
+  function resetAll() {
+    setPresetProfiles((currentProfiles) =>
+      currentProfiles.map((profile) => ({ ...profile, enabled: true }))
+    );
+  }
+
+  function handleSelectionChange(selectedIds) {
+    setPresetProfiles((currentProfiles) =>
+      currentProfiles.map((profile) => ({
+        ...profile,
+        enabled: true,
+        selected: selectedIds.includes(`${profile.isCeleb ? "celeb" : "follower"}:${profile.id}`),
+      }))
+    );
+  }
+
+  return (
+    <Game
+      returnToMain={() => {}}
+      friend="a"
+      profiles={presetProfiles}
+      resetAll={resetAll}
+      toggleCard={toggleCard}
+      onSelectionChange={handleSelectionChange}
+      followersError=""
+    />
+  );
+}
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>
-    <Game
-      returnToMain={() => {}}
-      resetAll={() => {}}
-      conn={() => {}}
-      friend="a"
-      profiles={profiles}
-      updateProfiles={() => {}}
-    />
+    <TestingGame />
   </StrictMode>
 );

@@ -2,9 +2,7 @@ import browser from "webextension-polyfill";
 
 const errorName = "IgError";
 
-// run when instagram page loads to communicate back to page that we're ready
 function runOnPageLoad() {
-  console.log("loaded");
   browser.runtime.sendMessage({ type: "ready" });
 }
 
@@ -15,90 +13,141 @@ if (document.readyState !== "loading") {
 }
 
 browser.runtime.onMessage.addListener((data) => {
-  if (data.msg === "get-mutuals") {
-    console.log("hi");
-    getMutuals(data.username);
+  if (data.msg === "check-relationship") {
+    checkRelationship(data.username);
+  } else if (data.msg === "get-followers-page") {
+    getFollowersPage(data.cursor);
   }
 });
 
-async function imageUrlToBase64(url) {
-  const response = await fetch(url);
-  console.log(response);
-  const blob = await response.blob();
-  return new Promise((onSuccess) => {
-    const reader = new FileReader();
-    reader.onload = function () {
-      onSuccess(this.result);
-    };
-    reader.readAsDataURL(blob);
-  });
+// #region Check that user and peer are mutual followers
+
+function normalizeUsername(username) {
+  return String(username ?? "").trim().toLowerCase();
 }
+
+async function isInRelationshipList(userId, username, list, headers) {
+  const normalizedUsername = normalizeUsername(username);
+  const url = new URL(
+    `https://www.instagram.com/api/v1/friendships/${encodeURIComponent(
+      userId
+    )}/${list}/`
+  );
+  url.searchParams.set("count", "50");
+  url.searchParams.set("query", normalizedUsername);
+  if (list === "followers") {
+    url.searchParams.set("search_surface", "follow_list_page");
+  }
+
+  const response = await fetch(url, { headers, credentials: "include" });
+  const data = await parseBrowserConsoleResponse(response, `${list} lookup`);
+  if (!Array.isArray(data.users)) {
+    throw new Error(`Instagram returned an invalid ${list} response.`);
+  }
+  return data.users.some(
+    (user) => normalizeUsername(user.username) === normalizedUsername
+  );
+}
+
+async function checkRelationship(username) {
+  try {
+    browser.runtime.sendMessage({ type: "progress" });
+    const normalizedUsername = normalizeUsername(username);
+    const ownUsername = normalizeUsername(await getOwnUsername());
+    if (!normalizedUsername) {
+      throw new Error("Enter a valid Instagram username.");
+    }
+    if (normalizedUsername === ownUsername) {
+      const error = new Error("Enter a friend's Instagram username, not your own.");
+      error.name = errorName;
+      throw error;
+    }
+
+    const userId = getCookie("ds_user_id");
+    const headers = getHeaders();
+    const [youFollowThem, theyFollowYou] = await Promise.all([
+      isInRelationshipList(userId, normalizedUsername, "following", headers),
+      isInRelationshipList(userId, normalizedUsername, "followers", headers),
+    ]);
+    browser.runtime.sendMessage({
+      type: "relationship",
+      username: ownUsername,
+      approved: youFollowThem && theyFollowYou,
+    });
+  } catch (error) {
+    browser.runtime.sendMessage({
+      type: "error",
+      error:
+        error.name === errorName
+          ? error.message
+          : `Could not verify the Instagram follow relationship. ${error.message}`,
+    });
+  }
+}
+
+// #endregion
+
+// #region Get user's followers
+
+async function getFollowersPage(cursor) {
+  try {
+    browser.runtime.sendMessage({ type: "progress" });
+    const userId = getCookie("ds_user_id");
+    if (!userId) {
+      throw new Error(
+        "Could not read your Instagram account cookie. Please log in and try again."
+      );
+    }
+    const url = new URL(
+      `https://www.instagram.com/api/v1/friendships/${encodeURIComponent(
+        userId
+      )}/followers/`
+    );
+    url.searchParams.set("count", "50");
+    if (cursor) url.searchParams.set("max_id", cursor);
+
+    const response = await fetch(url, {
+      headers: getHeaders(),
+      credentials: "include",
+    });
+    const data = await parseBrowserConsoleResponse(response, "followers");
+    if (!Array.isArray(data.users)) {
+      throw new Error("Instagram returned an invalid followers response.");
+    }
+
+    const followers = data.users
+      .filter((user) => user.pk != null || user.id != null)
+      .map((user) => ({
+        id: String(user.pk ?? user.id),
+        username: user.username,
+        full_name: user.full_name,
+        profile_pic: user.profile_pic_url,
+      }));
+    browser.runtime.sendMessage({
+      type: "followers-page",
+      followers,
+      nextMaxId: data.next_max_id ?? null,
+    });
+  } catch (error) {
+    browser.runtime.sendMessage({
+      type: "error",
+      error: `Could not load your Instagram followers. ${error.message}`,
+    });
+  }
+}
+
+// #endregion
+
+// #region Helpers
 
 async function getOwnUsername() {
-  try {
-    return fetch("https://www.instagram.com/accounts/edit/", {
-      credentials: "include",
-    })
-      .then((response) => response.text())
-      .then((text) => {
-        return text.match(/"username":"(.*?)"/)?.[1];
-      });
-  } catch (err) {
-    const e = new Error(`Error while getting own username: ${err.message}`);
-    e.name = errorName;
-    throw e;
-  }
-}
-
-async function getFriendUserId(username, ownUsername) {
-  if (username === ownUsername) {
-    // throw error for trying your own username
-    const e = new Error("Enter a friend's Instagram username, not your own.");
-    e.name = errorName;
-    throw e;
-  }
-
-  const urls = [
-    `https://www.instagram.com/${username}/embed/`,
-    `https://www.instagram.com/${username}/`,
-  ];
-
-  // patterns Instagram has used for the numeric id, most specific first
-  const patterns = [
-    new RegExp(`"id":"(\\d+)","username":"${username}"`, "i"),
-    new RegExp(`"username":"${username}"[^{}]{0,200}?"id":"(\\d+)"`, "i"),
-    /"profile_id":"(\d+)"/,
-    /"user_id":"(\d+)"/,
-    /"target_id":"(\d+)"/,
-    /profilePage_(\d+)/,
-    /"owner":\{"id":"(\d+)"/,
-  ];
-
-  for (const url of urls) {
-    try {
-      const res = await fetch(url, { credentials: "include" });
-      if (res.status === 404) {
-        const e = new Error(
-          `Failed to find user "${username}", did you make a typo?".`
-        );
-        e.name = errorName;
-        throw e;
-      }
-      const html = await res.text();
-      for (const re of patterns) {
-        const m = html.match(re);
-        if (m) return { exists: true, id: m[1], source: url, pattern: String(re) };
-      }
-    } catch (e) {
-      console.warn("failed:", url, e);
-    }
-  }
-
-  const e = new Error(
-    `Failed to get the Instagram ID for "${username}".`
-  );
-  e.name = errorName;
-  throw e;
+  const response = await fetch("https://www.instagram.com/accounts/edit/", {
+    credentials: "include",
+  });
+  const text = await response.text();
+  const username = text.match(/"username":"(.*?)"/)?.[1];
+  if (!username) throw new Error("Could not determine your Instagram username.");
+  return username;
 }
 
 function getCookie(name) {
@@ -108,130 +157,42 @@ function getCookie(name) {
     ?.slice(name.length + 1);
 }
 
-async function getFollowers(userId, headers) {
-  const followers = [];
-  let maxId = null;
-  const seenCursors = new Set();
-
-  do {
-    browser.runtime.sendMessage({ type: "progress" });
-
-    const url = new URL(
-      `https://www.instagram.com/api/v1/friendships/${encodeURIComponent(
-        userId
-      )}/followers/`
+function getHeaders() {
+  const csrfToken = getCookie("csrftoken");
+  if (!getCookie("ds_user_id") || !csrfToken) {
+    throw new Error(
+      "Could not read Instagram account cookies. Please log in and try again."
     );
-    url.searchParams.set("count", "50");
-    if (maxId) {
-      if (seenCursors.has(maxId)) {
-        throw new Error("Instagram returned a repeated followers page cursor.");
-      }
-      seenCursors.add(maxId);
-      url.searchParams.set("max_id", maxId);
-    }
-
-    const response = await fetch(url, {
-      headers,
-      credentials: "include",
-    });
-    if (!response.ok) {
-      const body = (await response.text()).slice(0, 500);
-      throw new Error(
-        `Instagram followers request failed (${response.status})${
-          body ? `: ${body}` : ""
-        }`
-      );
-    }
-
-    const data = await response.json();
-    if (!Array.isArray(data.users)) {
-      throw new Error("Instagram returned an invalid followers response.");
-    }
-
-    followers.push(
-      ...data.users
-        .filter((user) => user.pk != null || user.id != null)
-        .map((user) => ({
-          id: String(user.pk ?? user.id),
-          username: user.username,
-          full_name: user.full_name,
-          profile_pic_url: user.profile_pic_url,
-        }))
-    );
-    maxId = data.next_max_id ?? null;
-  } while (maxId);
-
-  return followers;
+  }
+  return {
+    accept: "application/json",
+    "x-ig-app-id": "936619743392459",
+    "x-csrftoken": csrfToken,
+    "x-requested-with": "XMLHttpRequest",
+  };
 }
 
-async function getMutuals(username) {
+async function parseBrowserConsoleResponse(response, operation) {
+  const body = await response.text();
+  if (!response.ok) {
+    throw new Error(
+      `Instagram ${operation} request failed (${response.status})${
+        body ? `: ${body.slice(0, 500)}` : ""
+      }`
+    );
+  }
   try {
-    console.log(`Process started! Give it a couple of seconds`);
-    browser.runtime.sendMessage({ type: "progress" });
-
-    const ownUsername = await getOwnUsername();
-    const friend = await getFriendUserId(username, ownUsername);
-    const ownUserId = getCookie("ds_user_id");
-    const csrfToken = getCookie("csrftoken");
-    if (!ownUserId || !csrfToken) {
+    return JSON.parse(body);
+  } catch {
+    if (body.trimStart().startsWith("<")) {
       throw new Error(
-        "Could not read Instagram account cookies. Please log in and try again."
+        `Instagram returned a webpage instead of ${operation} API data (${response.status}, ${response.url}). Please make sure you're logged in to Instagram and try again.`
       );
     }
-
-    const headers = {
-      "x-ig-app-id": "936619743392459",
-      "x-csrftoken": csrfToken,
-      "x-requested-with": "XMLHttpRequest",
-    };
-    const ownFollowers = await getFollowers(ownUserId, headers);
-    const friendFollowers = await getFollowers(friend.id, headers);
-    const friendFollowerIds = new Set(
-      friendFollowers.map((follower) => follower.id)
+    throw new Error(
+      `Instagram returned invalid response format for the ${operation} request (${response.status}).`
     );
-    const mutualUsers = ownFollowers.filter((follower) =>
-      friendFollowerIds.has(follower.id)
-    );
-    browser.runtime.sendMessage({ type: "progress" });
-    const mutualFollowers = await Promise.all(
-      mutualUsers.map(async (user) => ({
-        username: user.username,
-        full_name: user.full_name,
-        id: user.id,
-        profile_pic: await imageUrlToBase64(user.profile_pic_url),
-      }))
-    );
-    mutualFollowers.sort((a, b) => {
-      const nameA = a.username.toUpperCase(); // Ignore case for comparison
-      const nameB = b.username.toUpperCase();
-
-      if (nameA < nameB) {
-        return -1;
-      }
-      if (nameA > nameB) {
-        return 1;
-      }
-      return 0;
-    });
-
-    console.log(mutualFollowers);
-
-    // send extension filtered mutuals from the page
-    browser.runtime.sendMessage({
-      type: "mutuals",
-      mutuals: mutualFollowers,
-      username: ownUsername,
-    });
-
-    console.log("Done with getting mutuals!");
-  } catch (err) {
-    if (err.name === errorName) {
-      browser.runtime.sendMessage({ type: "error", error: err.message });
-    } else {
-      browser.runtime.sendMessage({
-        type: "error",
-        error: `Encountered an unknown error. ${err.name}: ${err.message}. Try again?`,
-      });
-    }
   }
 }
+
+// #endregion
