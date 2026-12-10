@@ -109,10 +109,12 @@ export async function createRoom(
   peer.on("open", () => setRoomCode(roomCode));
   peer.on("connection", (conn) => {
     if (conn.peer !== friendId) {
-      conn.close();
+      conn.on("open", () => {
+        conn.send({ type: "error", code: "peer-rejected" });
+        conn.close();
+      });
       return;
     }
-    
     setButtonText("Friend connecting...");
     setConn(conn);
     let stage = "validate";
@@ -194,6 +196,15 @@ export async function joinRoom(
     conn.on("open", () => conn.send({ username, roomCode }));
     conn.on("data", (data) => {
       if (stage === "validate") {
+        if (data && data.type === "error" && data.code === "peer-rejected") {
+          clearTimeout(connectionTimeout);
+          stage = "rejected";
+          conn.close();
+          peer.destroy();
+          setPeer();
+          handleError("Error: Could not connect. Is the room code correct?");
+          return;
+        }
         if (!validate(data, friend, roomCode)) {
           conn.close();
           handleError("validation of incoming connection failed");
@@ -211,6 +222,7 @@ export async function joinRoom(
     });
     conn.on("close", () => {
       clearTimeout(connectionTimeout);
+      if (stage === "rejected") return;
       handleConnClose(stage, handleError);
       if (stage === "playing") returnToMain("Connection terminated.");
     });
