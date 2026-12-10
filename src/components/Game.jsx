@@ -21,6 +21,7 @@ export default function Game({
     if (!document.fullscreenElement) video.requestFullscreen();
     else document.exitFullscreen?.();
   };
+  const normalizedFriend = String(friend ?? "").trim().toLowerCase();
 
   return (
     <div className={"m-4 flex flex-col items-start"}>
@@ -45,8 +46,8 @@ export default function Game({
           </div>
           <p className={"mb-1 ml-2 text-lg text-neutral-400"}>
             Playing with{" "}
-            <a href={"https://instagram.com/" + friend} target="_blank">
-              {friend}
+            <a href={"https://instagram.com/" + normalizedFriend} target="_blank">
+              {normalizedFriend}
             </a>
           </p>
         </div>
