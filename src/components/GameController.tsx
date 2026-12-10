@@ -7,7 +7,10 @@ import {
 } from "react";
 import Game from "./Game.jsx";
 import { loadFollowers } from "./findMutualFollowers.js";
-import { getProfileKey } from "./selectionUtils.js";
+import {
+  DEFAULT_NUM_SELECTIONS,
+  getProfileKey,
+} from "./selectionUtils.js";
 import celebs from "../data/celebs.json";
 
 export interface GameControllerHandle {
@@ -37,15 +40,8 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
     },
     ref
   ) {
-    const [profiles, setProfiles] = useState(() =>
-      initialProfiles.length > 0
-        ? initialProfiles
-        : celebs.profiles.map((profile) => ({
-            ...profile,
-            isCeleb: true,
-            enabled: true,
-          }))
-    );
+    const [profiles, setProfiles] = useState(initialProfiles);
+    const [isLoading, setIsLoading] = useState(initialProfiles.length === 0);
     const [followersError, setFollowersError] = useState("");
     const profilesRef = useRef(profiles);
     const roleRef = useRef<"host" | "client" | null>(null);
@@ -60,7 +56,7 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
     const lastBoardRevisionRef = useRef(-1);
     const selectionRevisionRef = useRef(0);
     const lastSelectionRevisionRef = useRef(-1);
-    const hasCustomSelectionsRef = useRef(false);
+    const preserveFollowerSelectionsRef = useRef(false);
 
     useEffect(() => {
       connRef.current = conn;
@@ -86,6 +82,7 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
     function resetFollowerState(role: "host" | "client" | null) {
       roleRef.current = role;
       setFollowersError("");
+      setIsLoading(role !== null);
       followerListsRef.current = {
         own: new Map(),
         peer: new Map(),
@@ -96,7 +93,7 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
       lastBoardRevisionRef.current = -1;
       selectionRevisionRef.current = 0;
       lastSelectionRevisionRef.current = -1;
-      hasCustomSelectionsRef.current = false;
+      preserveFollowerSelectionsRef.current = false;
       commitBoard([]);
     }
 
@@ -142,20 +139,40 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
 
       const mutuals = mutualEntries.map(([id, profile]: [string, any], index) => {
         const previous = previousById.get(getProfileKey(profile));
-        const selected = hasCustomSelectionsRef.current
+        const selected = preserveFollowerSelectionsRef.current
           ? (previous?.selected ?? false)
-          : index < 24;
+          : index < DEFAULT_NUM_SELECTIONS;
         return {
           ...profile,
           selected,
           enabled: previous?.enabled ?? true,
         };
       });
-      const celebrities = profilesRef.current.filter(
-        (profile) => profile.isCeleb
-      );
+      if (
+        !preserveFollowerSelectionsRef.current &&
+        mutuals.filter((profile) => profile.selected).length >=
+          DEFAULT_NUM_SELECTIONS
+      ) {
+        preserveFollowerSelectionsRef.current = true;
+      }
+      const celebrities = celebs.profiles.map((profile) => {
+        const celebrity = { ...profile, isCeleb: true };
+        const previous = previousById.get(getProfileKey(celebrity));
+        return {
+          ...celebrity,
+          ...(previous ?? {}),
+          isCeleb: true,
+          enabled: previous?.enabled ?? true,
+        };
+      });
       const board = [...mutuals, ...celebrities];
       commitBoard(board);
+      setIsLoading(
+        !(
+          followerLists.ownComplete &&
+          followerLists.peerComplete
+        )
+      );
       publishBoardSnapshot(board, connection);
     }
 
@@ -183,14 +200,19 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
           enabled: selectionChanged ? true : (previous?.enabled ?? true),
         };
       });
-      const celebrities = profilesRef.current
-        .filter((profile) => profile.isCeleb)
-        .map((profile) => ({
-          ...profile,
-          selected: selectedIds.has(getProfileKey(profile)),
-          enabled: profile.enabled,
-        }));
+      const celebrities = celebs.profiles.map((profile) => {
+        const celebrity = { ...profile, isCeleb: true };
+        const previous = previousById.get(getProfileKey(celebrity));
+        return {
+          ...celebrity,
+          ...(previous ?? {}),
+          isCeleb: true,
+          selected: selectedIds.has(getProfileKey(celebrity)),
+          enabled: previous?.enabled ?? true,
+        };
+      });
       commitBoard([...mutuals, ...celebrities]);
+      setIsLoading(data.complete !== true);
     }
 
     function handleOwnFollowersPage(followers: any[], connection: any) {
@@ -214,7 +236,7 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
         if (roleRef.current !== "host" || !Array.isArray(data.selectedIds)) {
           return;
         }
-        hasCustomSelectionsRef.current = true;
+        preserveFollowerSelectionsRef.current = true;
         selectionRevisionRef.current += 1;
         const selected = new Set(data.selectedIds);
         const board = profilesRef.current.map((profile) => ({
@@ -251,7 +273,10 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
           conn.send({ type: "followers-complete" });
         },
         (error: string) => {
-          if (active) setFollowersError(error);
+          if (active) {
+            setFollowersError(error);
+            setIsLoading(false);
+          }
         }
       );
       return () => {
@@ -291,7 +316,7 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
         return;
       }
 
-      hasCustomSelectionsRef.current = true;
+      preserveFollowerSelectionsRef.current = true;
       selectionRevisionRef.current += 1;
       const selected = new Set(selectedIds);
       const board = profilesRef.current.map((profile) => ({
@@ -312,6 +337,7 @@ const GameController = forwardRef<GameControllerHandle, GameControllerProps>(
         toggleCard={handleToggleCard}
         onSelectionChange={handleSelectionChange}
         followersError={followersError}
+        isLoading={isLoading}
       />
     );
   }
