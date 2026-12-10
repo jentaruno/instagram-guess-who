@@ -55,6 +55,14 @@ export default async function handleClick(
       // pass error to the frontend
       console.log(request.error);
       handleError(request.error);
+``    } else if (request.type === "progress") {
+      clearTimeout(timeout);
+      timeout = newTimeout(
+        20000,
+        processMutuals,
+        "Getting mutuals from Instagram timed out"
+      );
+      return;
     } else {
       // invalid response, ignore it
       return;
